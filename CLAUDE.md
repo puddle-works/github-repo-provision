@@ -77,3 +77,77 @@ It holds one puddle: one extension with one bounded purpose.
 
 [adr]: https://github.com/puddle-works/puddleworks-apps/blob/main/docs/adr/ADR-004-one-repo-per-puddle.md
 [ui]: https://github.com/puddle-works/puddleworks-capture/blob/main/docs/adr/ADR-006-preact-on-the-server.md
+
+<!-- BEGIN puddleworks-factory app section -->
+# github-repo-provision
+
+Provision GitHub repos and org secret access. Built by puddleworks-factory from the app spec `github-repo-provision`;
+the specification below was agreed before it was handed over.
+
+Spec: [where it was agreed](http://127.0.0.1:3002/requests/1a8a1724-f524-4cf6-8896-78d1d932f144), version 1, hash `17523f2495dac8a1458134317fa0f36fba544c13cd060fefbbb2382c87e1df8c`.
+
+## Bounded purpose
+
+Report which puddle-works repos can reach each selected-visibility org Actions secret and, only when its inputs ask, create a protected puddle-works repo with a local clone or grant a repo access to named org secrets, recording the state before and after.
+
+## Inputs (the run form)
+
+- `secret` (string, empty) — The org Actions secret to report on, such as SWAMP_API_KEY. Empty reports every selected-visibility secret in puddle-works.
+- `create` (string, empty) — Name of a new puddle-works repo to create, protect and clone. Empty creates nothing.
+- `template` (string, empty) — Template repo to create from, as owner/repo (such as puddle-works/puddle-template); used only with create. Empty starts the repo with a README.
+- `visibility` (string, `"private"`) — public or private, for the repo create makes; used only with create.
+- `grant` (string, empty) — Comma-separated org Actions secret names to give repo access to. Empty grants nothing.
+- `repo` (string, empty) — The puddle-works repo grant gives access to. Empty means the repo create made in this run.
+
+## Settings (set once per model instance)
+
+- `cloneDir` — Absolute path of the folder a created repo is cloned into, such as the home folder dev directory.
+
+## Output
+
+For each selected-visibility org Actions secret (or only the one named), the puddle-works repos that can reach it, or "No repository can use this secret."; when create or grant is given, also the before and after state read back from GitHub: the new repo visibility, its main branch protection and clone path, and each granted secret repo list. Secret values are never read.
+
+## Out of scope
+
+- Removing a repo's access to a secret, or changing secret values
+- Deleting or archiving repos
+- Repos outside puddle-works
+- Pushing code beyond what the template or README creates
+
+Anything on this list, or anything beyond the purpose above, needs a new
+spec. Do not add it here, and do not add permissions or secrets the
+settings above do not name.
+
+## Finishing the draft
+
+1. Replace the `run` stub in `extensions/models/github_repo_provision.ts` with the
+   real behaviour. Keep the argument names: the workflow and the run form
+   depend on them.
+2. Give `ResultSchema.items` the shape of the output above, and add tests for
+   the behaviour to `extensions/models/github_repo_provision_test.ts`. Leave the
+   generated tests as they are: they stub `run`, so they keep passing. Tests
+   of the behaviour call `run` directly with working settings.
+3. If the tests need permissions (`--allow-read`, `--allow-net`, …), add the
+   same flags to the "Test it" command in `README.md` and to the test commands
+   in `.github/workflows/ci.yml`, and, if the repo has a `Makefile`, to its
+   `test` target.
+4. `deno check` and `deno test` must pass before review.
+
+A web UI is Preact rendered on the server, written with `h()` in `.ts`,
+because the swamp registry rejects `.tsx`. The Factory's viewer works this
+way.
+
+## Recipe
+
+These phrases were agreed for this app:
+
+- "which puddle-works repos can use SWAMP_API_KEY": Each puddle-works repo that can reach the org Actions secret SWAMP_API_KEY.
+- "which puddle-works repos can use SWAMP_SIGNIN_TOKEN": Each puddle-works repo that can reach the org Actions secret SWAMP_SIGNIN_TOKEN.
+
+No recipe was drafted, so they don't reach it yet. The recipe's piece "secret" is a word, and the example phrases can't show which word it is, so the pattern has to be written by hand.
+
+If the app can answer them with one method after all, write
+`workflows/workflow-github-repo-provision-recipe.yaml` by hand, list it in `manifest.yaml` and
+label the manifest `puddlerouter-recipe`. Readiness then checks it.
+
+<!-- END puddleworks-factory app section -->
