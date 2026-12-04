@@ -1,10 +1,10 @@
 manifestVersion: 1
 name: "@puddleworks/github-repo-provision"
 version: "2026.12.04.1"
-description: "Report which puddle-works repos can reach each selected-visibility org Actions secret and, only when its inputs ask, create a protected puddle-works repo with a local clone or grant a repo access to named org secrets, recording the state before and after."
+description: "Report which repos in a GitHub organisation can reach each of its selected-visibility org Actions secrets and, only when its inputs ask, create a protected repo in that organisation with a local clone or grant a repo access to named org secrets, recording the state before and after."
 repository: "https://github.com/puddle-works/github-repo-provision"
 license: MIT
-visibility: private
+visibility: public
 labels:
   - puddlerouter-recipe
   - effects-write

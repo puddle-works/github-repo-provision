@@ -4,26 +4,32 @@
   "name": "github-repo-provision",
   "title": "Provision GitHub repos and org secret access",
   "specification": {
-    "purpose": "Report which puddle-works repos can reach each selected-visibility org Actions secret and, only when its inputs ask, create a protected puddle-works repo with a local clone or grant a repo access to named org secrets, recording the state before and after.",
+    "purpose": "Report which repos in a GitHub organisation can reach each of its selected-visibility org Actions secrets and, only when its inputs ask, create a protected repo in that organisation with a local clone or grant a repo access to named org secrets, recording the state before and after.",
     "inputs": [
+      {
+        "name": "org",
+        "type": "string",
+        "description": "The GitHub organisation to work in, such as acme. Its owner must run it, or a token with admin:org.",
+        "required": true
+      },
       {
         "name": "secret",
         "type": "string",
-        "description": "The org Actions secret to report on, such as SWAMP_API_KEY. Empty reports every selected-visibility secret in puddle-works.",
+        "description": "The org Actions secret to report on, such as DEPLOY_KEY. Empty reports every selected-visibility secret in the organisation.",
         "required": false,
         "default": ""
       },
       {
         "name": "create",
         "type": "string",
-        "description": "Name of a new puddle-works repo to create, protect and clone. Empty creates nothing.",
+        "description": "Name of a new repo to create in the organisation, protect and clone. Empty creates nothing.",
         "required": false,
         "default": ""
       },
       {
         "name": "template",
         "type": "string",
-        "description": "Template repo to create from, as owner/repo (such as puddle-works/puddle-template); used only with create. Empty starts the repo with a README.",
+        "description": "Template repo to create from, as owner/repo (such as acme/starter); used only with create. Empty starts the repo with a README.",
         "required": false,
         "default": ""
       },
@@ -44,22 +50,22 @@
       {
         "name": "repo",
         "type": "string",
-        "description": "The puddle-works repo grant gives access to. Empty means the repo create made in this run.",
+        "description": "The repo in the organisation that grant gives access to, as NAME or ORG/NAME. Empty means the repo create made in this run.",
         "required": false,
         "default": ""
       }
     ],
-    "output": "For each selected-visibility org Actions secret (or only the one named), the puddle-works repos that can reach it, or \"No repository can use this secret.\"; when create or grant is given, also the before and after state read back from GitHub: the new repo visibility, its main branch protection and clone path, and each granted secret repo list. Secret values are never read.",
+    "output": "For each selected-visibility org Actions secret (or only the one named), the repos in the organisation that can reach it, or \"No repository can use this secret.\"; when create or grant is given, also the before and after state read back from GitHub: the new repo visibility, its main branch protection and clone path, and each granted secret repo list. Secret values are never read.",
     "outOfScope": [
       "Removing a repo's access to a secret, or changing secret values",
       "Deleting or archiving repos",
-      "Repos outside puddle-works",
+      "Repos outside the organisation named in org",
       "Pushing code beyond what the template or README creates"
     ],
     "settings": [
       {
         "name": "cloneDir",
-        "description": "Absolute path of the folder a created repo is cloned into, such as the home folder dev directory.",
+        "description": "Absolute path of the folder a created repo is cloned into, such as a src folder in your home folder.",
         "sensitive": false
       }
     ],
@@ -75,6 +81,10 @@
         }
       ],
       "pieces": [
+        {
+          "name": "org",
+          "shape": "word"
+        },
         {
           "name": "secret",
           "shape": "word"

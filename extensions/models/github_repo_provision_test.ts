@@ -29,7 +29,7 @@ import {
 } from "./github_repo_provision.ts";
 
 /** Values for the required inputs. */
-const REQUIRED = {};
+const REQUIRED = { org: "acme" };
 
 /**
  * Placeholders that only need to pass the schema: these tests stub `run`.
@@ -45,6 +45,7 @@ Deno.test("run arguments are exactly the specification inputs", () => {
   assertEquals(Object.keys(RunArgsSchema.shape).sort(), [
     "create",
     "grant",
+    "org",
     "repo",
     "secret",
     "template",
@@ -54,6 +55,7 @@ Deno.test("run arguments are exactly the specification inputs", () => {
 
 Deno.test("run arguments apply the specification defaults", () => {
   assertEquals(RunArgsSchema.parse(REQUIRED), {
+    org: "acme",
     secret: "",
     create: "",
     template: "",
@@ -65,6 +67,7 @@ Deno.test("run arguments apply the specification defaults", () => {
 
 Deno.test("run arguments reject values of the wrong type", () => {
   const wrong: Array<[string, unknown]> = [
+    ["org", 1],
     ["secret", 1],
     ["create", 1],
     ["template", 1],
@@ -79,6 +82,10 @@ Deno.test("run arguments reject values of the wrong type", () => {
       name,
     );
   }
+});
+
+Deno.test("org has no default: every run names its organisation", () => {
+  assertEquals(RunArgsSchema.safeParse({}).success, false);
 });
 
 Deno.test("every setting must be set", () => {
@@ -113,7 +120,7 @@ interface Call {
   stdin?: string;
 }
 
-/** A small GitHub: puddle-works' repos and org secrets, served as gh serves them. */
+/** A small GitHub: one organisation's repos and org secrets, served as gh serves them. */
 class FakeGitHub {
   calls: Call[] = [];
   secrets = new Map<string, { visibility: string; repos: Set<string> }>();
@@ -138,12 +145,14 @@ class FakeGitHub {
   constructor(
     secrets: Record<string, string[]> = {},
     repos: string[] = [],
+    /** The organisation it serves; any other one is not found. */
+    readonly org = "puddle-works",
   ) {
     for (const name of repos) this.addRepo(name);
     for (const [name, list] of Object.entries(secrets)) {
       this.secrets.set(name, {
         visibility: "selected",
-        repos: new Set(list.map((r) => `puddle-works/${r}`)),
+        repos: new Set(list.map((r) => `${this.org}/${r}`)),
       });
       for (const r of list) if (!this.repos.has(r)) this.addRepo(r);
     }
@@ -170,6 +179,11 @@ class FakeGitHub {
     };
   }
 
+  /** A pattern with ORG standing for this organisation. */
+  private rx(source: string): RegExp {
+    return new RegExp(source.replaceAll("ORG", this.org));
+  }
+
   private ok(stdout: string): CommandResult {
     return { code: 0, stdout, stderr: "" };
   }
@@ -184,9 +198,12 @@ class FakeGitHub {
       return { code: 1, stdout: "", stderr: "gh: Forbidden (HTTP 403)" };
     }
     let m: RegExpMatchArray | null;
+    if ((m = line.match(/(?:^| )orgs\/([\w.-]+)\//)) && m[1] !== this.org) {
+      return this.notFound();
+    }
     if (
       line ===
-        "api --paginate orgs/puddle-works/actions/secrets --jq .secrets[] | [.name, .visibility] | @tsv"
+        `api --paginate orgs/${this.org}/actions/secrets --jq .secrets[] | [.name, .visibility] | @tsv`
     ) {
       return this.ok(
         [...this.secrets].map(([n, s]) => `${n}\t${s.visibility}\n`).join(""),
@@ -194,7 +211,10 @@ class FakeGitHub {
     }
     if (
       (m = line.match(
-        /^api --paginate orgs\/puddle-works\/actions\/secrets\/(\w+)\/repositories --jq \.repositories\[\]\.full_name$/,
+        this.rx(
+          String
+            .raw`^api --paginate orgs/ORG/actions/secrets/(\w+)/repositories --jq \.repositories\[\]\.full_name$`,
+        ),
       ))
     ) {
       const s = this.secrets.get(m[1]);
@@ -203,24 +223,31 @@ class FakeGitHub {
     }
     if (
       (m = line.match(
-        /^api -X PUT orgs\/puddle-works\/actions\/secrets\/(\w+)\/repositories\/(\d+)$/,
+        this.rx(
+          String
+            .raw`^api -X PUT orgs/ORG/actions/secrets/(\w+)/repositories/(\d+)$`,
+        ),
       ))
     ) {
       const s = this.secrets.get(m[1]);
       const repo = [...this.repos].find(([, r]) => r.id === Number(m![2]));
       if (!s || !repo) return this.notFound();
-      s.repos.add(`puddle-works/${repo[0]}`);
+      s.repos.add(`${this.org}/${repo[0]}`);
       return this.ok("");
     }
     if (
-      (m = line.match(/^api repos\/([\w.-]+\/[\w.-]+) --jq \.default_branch$/))
+      (m = line.match(
+        this.rx(
+          String.raw`^api repos/([\w.-]+/[\w.-]+) --jq \.default_branch$`,
+        ),
+      ))
     ) {
       const branch = this.templates.get(m[1]);
       return branch === undefined ? this.notFound() : this.ok(`${branch}\n`);
     }
     if (
       (m = line.match(
-        /^api repos\/puddle-works\/([\w.-]+) --jq \.(id|visibility)$/,
+        this.rx(String.raw`^api repos/ORG/([\w.-]+) --jq \.(id|visibility)$`),
       ))
     ) {
       const r = this.repos.get(m[1]);
@@ -229,7 +256,9 @@ class FakeGitHub {
     }
     if (
       (m = line.match(
-        /^api repos\/puddle-works\/([\w.-]+)\/branches\/main --jq \.name$/,
+        this.rx(
+          String.raw`^api repos/ORG/([\w.-]+)/branches/main --jq \.name$`,
+        ),
       ))
     ) {
       const r = this.repos.get(m[1]);
@@ -241,7 +270,9 @@ class FakeGitHub {
     }
     if (
       (m = line.match(
-        /^api repos\/puddle-works\/([\w.-]+)\/branches\/main\/protection --jq /,
+        this.rx(
+          String.raw`^api repos/ORG/([\w.-]+)/branches/main/protection --jq `,
+        ),
       ))
     ) {
       const p = this.repos.get(m[1])?.protection;
@@ -257,7 +288,10 @@ class FakeGitHub {
     }
     if (
       (m = line.match(
-        /^api -X PUT repos\/puddle-works\/([\w.-]+)\/branches\/main\/protection --input -$/,
+        this.rx(
+          String
+            .raw`^api -X PUT repos/ORG/([\w.-]+)/branches/main/protection --input -$`,
+        ),
       ))
     ) {
       const r = this.repos.get(m[1]);
@@ -267,7 +301,10 @@ class FakeGitHub {
     }
     if (
       (m = line.match(
-        /^repo create puddle-works\/([\w.-]+) --(public|private) (--add-readme|--template [\w.-]+\/[\w.-]+)$/,
+        this.rx(
+          String
+            .raw`^repo create ORG/([\w.-]+) --(public|private) (--add-readme|--template [\w.-]+/[\w.-]+)$`,
+        ),
       ))
     ) {
       if (this.repos.has(m[1])) {
@@ -275,9 +312,11 @@ class FakeGitHub {
       }
       this.addRepo(m[1], m[2]);
       this.repos.get(m[1])!.main = m[3] === "--add-readme";
-      return this.ok(`https://github.com/puddle-works/${m[1]}\n`);
+      return this.ok(`https://github.com/${this.org}/${m[1]}\n`);
     }
-    if ((m = line.match(/^repo clone puddle-works\/([\w.-]+) (\/\S+)$/))) {
+    if (
+      (m = line.match(this.rx(String.raw`^repo clone ORG/([\w.-]+) (/\S+)$`)))
+    ) {
       if (!this.repos.has(m[1])) return this.notFound();
       this.paths.add(m[2]);
       this.paths.add(`${m[2]}/.git`);
@@ -296,7 +335,8 @@ class FakeGitHub {
 
 const CLONE_DIR = "/srv/clones";
 const LIVE_SETTINGS: GlobalArgs = { cloneDir: CLONE_DIR };
-const args = (given: Partial<RunArgs>): RunArgs => RunArgsSchema.parse(given);
+const args = (given: Partial<RunArgs>): RunArgs =>
+  RunArgsSchema.parse({ org: "puddle-works", ...given });
 
 /** Runs the behaviour, then turns its entries into the result execute writes. */
 async function runFor(gh: FakeGitHub, given: Partial<RunArgs>) {
@@ -358,17 +398,24 @@ const many = Array.from(
   (_, i) => `app-${String(i).padStart(2, "0")}`,
 );
 
-Deno.test("AC1, AC2: each agreed phrase reaches the recipe with its secret as the word", () => {
+Deno.test("AC1, AC2: each agreed phrase reaches the recipe with its org and secret as words", () => {
   assertEquals(
     routerCaptures("which puddle-works repos can use SWAMP_API_KEY"),
-    ["SWAMP_API_KEY"],
+    ["puddle-works", "SWAMP_API_KEY"],
   );
   assertEquals(
     routerCaptures("Which puddle-works repos can use SWAMP_SIGNIN_TOKEN?"),
-    ["SWAMP_SIGNIN_TOKEN"],
+    ["puddle-works", "SWAMP_SIGNIN_TOKEN"],
+  );
+  assertEquals(
+    routerCaptures("which acme-labs repos can use DEPLOY_KEY"),
+    ["acme-labs", "DEPLOY_KEY"],
   );
   assertEquals(routerCaptures("create a puddle-works repo"), null);
-  assertEquals(recipe.inputs, { secret: { capture: 1, as: "word" } });
+  assertEquals(recipe.inputs, {
+    org: { capture: 1, as: "word" },
+    secret: { capture: 2, as: "word" },
+  });
 });
 
 for (const secret of ["SWAMP_API_KEY", "SWAMP_SIGNIN_TOKEN"]) {
@@ -603,7 +650,7 @@ Deno.test("AC5: granting a repo that doesn't exist changes nothing, even with cr
 Deno.test("AC1, AC5: secret names match in any case, as GitHub's do", async () => {
   assertEquals(
     routerCaptures("which puddle-works repos can use swamp_api_key"),
-    ["swamp_api_key"],
+    ["puddle-works", "swamp_api_key"],
   );
   const gh = new FakeGitHub({ SWAMP_API_KEY: ["one"] }, ["target"]);
   const result = await runFor(gh, { secret: "swamp_api_key" });
@@ -727,7 +774,7 @@ Deno.test("the method writes the result, then fails, when a step failed", async 
   const writes: Array<Record<string, unknown>> = [];
   await assertRejects(
     () =>
-      model.methods.run.execute(RunArgsSchema.parse({}), {
+      model.methods.run.execute(RunArgsSchema.parse(REQUIRED), {
         globalArgs: SETTINGS,
         writeResource: (_s, name, data) => {
           writes.push(data);
@@ -754,16 +801,19 @@ Deno.test("a new repo whose main never appears is reported, not protected or clo
   ]);
 });
 
-Deno.test("the recipe workflow runs run on the model, passing only secret", () => {
+Deno.test("the recipe workflow runs run on the model, passing only org and secret", () => {
   const steps = recipeWorkflow.jobs.flatMap((j) => j.steps);
   assertEquals(steps.length, 1);
   assertEquals(steps[0].task, {
     type: "model_method",
     modelIdOrName: "github-repo-provision-model",
     methodName: "run",
-    inputs: { secret: "${{ inputs.secret }}" },
+    inputs: { org: "${{ inputs.org }}", secret: "${{ inputs.secret }}" },
   });
-  assertEquals(Object.keys(recipeWorkflow.inputs.properties), ["secret"]);
+  assertEquals(Object.keys(recipeWorkflow.inputs.properties), [
+    "org",
+    "secret",
+  ]);
   assertEquals(recipe.dataName, "result");
   assertEquals(recipe.extension, "@puddleworks/github-repo-provision");
 });
@@ -820,7 +870,11 @@ Deno.test("the method says what it will change through swamp's logger, never std
   using logStub = stub(console, "log");
   const said: string[] = [];
   await model.methods.run.execute(
-    RunArgsSchema.parse({ create: "new-app", grant: "swamp_api_key" }),
+    RunArgsSchema.parse({
+      org: "acme",
+      create: "new-app",
+      grant: "swamp_api_key",
+    }),
     {
       globalArgs: SETTINGS,
       logger: { info: (message) => said.push(message) },
@@ -828,8 +882,8 @@ Deno.test("the method says what it will change through swamp's logger, never std
     },
   );
   assertEquals(said, [
-    "Creating puddle-works/new-app (private), protecting main and cloning it",
-    "Granting puddle-works/new-app access to SWAMP_API_KEY",
+    "Creating acme/new-app (private), protecting main and cloning it",
+    "Granting acme/new-app access to SWAMP_API_KEY",
   ]);
   assertEquals(logStub.calls.length, 0);
 });
@@ -839,4 +893,77 @@ Deno.test("run itself writes nothing to stdout", async () => {
   const gh = new FakeGitHub({ SWAMP_API_KEY: [] });
   await runFor(gh, { create: "new-app", grant: "SWAMP_API_KEY" });
   assertEquals(logStub.calls.length, 0);
+});
+
+// --- Any organisation --------------------------------------------------------
+
+Deno.test("any organisation: report, create and grant all work in the org named", async () => {
+  const gh = new FakeGitHub({ DEPLOY_KEY: ["web"] }, [], "acme-labs");
+  gh.templates.set("acme-labs/starter", "main");
+  const result = await runFor(gh, {
+    org: "acme-labs",
+    create: "api",
+    template: "acme-labs/starter",
+    grant: "deploy_key",
+    secret: "DEPLOY_KEY",
+  });
+  assertEquals(result.error, undefined);
+  assertEquals(gh.writes().map((w) => w.replace(/\/\d+$/, "/ID")), [
+    "repo create acme-labs/api --private --template acme-labs/starter",
+    "api -X PUT repos/acme-labs/api/branches/main/protection --input -",
+    `repo clone acme-labs/api ${CLONE_DIR}/api`,
+    "api -X PUT orgs/acme-labs/actions/secrets/DEPLOY_KEY/repositories/ID",
+  ]);
+  assertEquals(routerRenders(result).split("\n"), [
+    "acme-labs repos that can use DEPLOY_KEY (2):",
+    "api",
+    "web",
+  ]);
+  assertEquals(
+    gh.calls.some((c) => c.args.join(" ").includes("puddle-works")),
+    false,
+  );
+});
+
+Deno.test("any organisation: a repo is named as NAME or ORG/NAME, never another owner's", async () => {
+  const gh = new FakeGitHub({ DEPLOY_KEY: [] }, ["web"], "acme-labs");
+  const granted = await runFor(gh, {
+    org: "acme-labs",
+    grant: "DEPLOY_KEY",
+    repo: "acme-labs/web",
+  });
+  assertEquals(granted.changes.map((c) => c.repo), ["acme-labs/web"]);
+  await assertRejects(
+    () =>
+      runFor(gh, {
+        org: "acme-labs",
+        grant: "DEPLOY_KEY",
+        repo: "puddle-works/web",
+      }),
+    Error,
+    "repo must be a acme-labs repo, as NAME or acme-labs/NAME",
+  );
+});
+
+Deno.test("any organisation: org must be a GitHub organisation name", async () => {
+  for (const org of ["", " ", "acme/labs", "-acme", "acme labs", "acme_labs"]) {
+    const gh = new FakeGitHub();
+    await assertRejects(
+      () => runFor(gh, { org }),
+      Error,
+      "org must be a GitHub organisation name",
+      JSON.stringify(org),
+    );
+    assertEquals(gh.calls, [], JSON.stringify(org));
+  }
+});
+
+Deno.test("any organisation: one whose secrets can't be read says what to check", async () => {
+  const gh = new FakeGitHub({ DEPLOY_KEY: [] }, [], "acme-labs");
+  await assertRejects(
+    () => runFor(gh, { org: "someone-else", secret: "DEPLOY_KEY" }),
+    Error,
+    "could not read someone-else's org Actions secrets",
+  );
+  assertEquals(gh.writes(), []);
 });

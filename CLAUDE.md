@@ -88,30 +88,31 @@ Spec: [where it was agreed](http://127.0.0.1:3002/requests/1a8a1724-f524-4cf6-88
 
 ## Bounded purpose
 
-Report which puddle-works repos can reach each selected-visibility org Actions secret and, only when its inputs ask, create a protected puddle-works repo with a local clone or grant a repo access to named org secrets, recording the state before and after.
+Report which repos in a GitHub organisation can reach each of its selected-visibility org Actions secrets and, only when its inputs ask, create a protected repo in that organisation with a local clone or grant a repo access to named org secrets, recording the state before and after.
 
 ## Inputs (the run form)
 
-- `secret` (string, empty) — The org Actions secret to report on, such as SWAMP_API_KEY. Empty reports every selected-visibility secret in puddle-works.
-- `create` (string, empty) — Name of a new puddle-works repo to create, protect and clone. Empty creates nothing.
-- `template` (string, empty) — Template repo to create from, as owner/repo (such as puddle-works/puddle-template); used only with create. Empty starts the repo with a README.
+- `org` (string, required) — The GitHub organisation to work in, such as acme. Its owner must run it, or a token with admin:org.
+- `secret` (string, empty) — The org Actions secret to report on, such as DEPLOY_KEY. Empty reports every selected-visibility secret in the organisation.
+- `create` (string, empty) — Name of a new repo to create in the organisation, protect and clone. Empty creates nothing.
+- `template` (string, empty) — Template repo to create from, as owner/repo (such as acme/starter); used only with create. Empty starts the repo with a README.
 - `visibility` (string, `"private"`) — public or private, for the repo create makes; used only with create.
 - `grant` (string, empty) — Comma-separated org Actions secret names to give repo access to. Empty grants nothing.
-- `repo` (string, empty) — The puddle-works repo grant gives access to. Empty means the repo create made in this run.
+- `repo` (string, empty) — The repo in the organisation that grant gives access to, as NAME or ORG/NAME. Empty means the repo create made in this run.
 
 ## Settings (set once per model instance)
 
-- `cloneDir` — Absolute path of the folder a created repo is cloned into, such as the home folder dev directory.
+- `cloneDir` — Absolute path of the folder a created repo is cloned into, such as a src folder in your home folder.
 
 ## Output
 
-For each selected-visibility org Actions secret (or only the one named), the puddle-works repos that can reach it, or "No repository can use this secret."; when create or grant is given, also the before and after state read back from GitHub: the new repo visibility, its main branch protection and clone path, and each granted secret repo list. Secret values are never read.
+For each selected-visibility org Actions secret (or only the one named), the repos in the organisation that can reach it, or "No repository can use this secret."; when create or grant is given, also the before and after state read back from GitHub: the new repo visibility, its main branch protection and clone path, and each granted secret repo list. Secret values are never read.
 
 ## Out of scope
 
 - Removing a repo's access to a secret, or changing secret values
 - Deleting or archiving repos
-- Repos outside puddle-works
+- Repos outside the organisation named in `org`
 - Pushing code beyond what the template or README creates
 
 Anything on this list, or anything beyond the purpose above, needs a new
@@ -139,14 +140,16 @@ way.
 
 ## Recipe
 
-These phrases were agreed for this app:
+These phrases were agreed for this app, for one organisation; the recipe
+takes any organisation in the same place:
 
 - "which puddle-works repos can use SWAMP_API_KEY": Each puddle-works repo that can reach the org Actions secret SWAMP_API_KEY.
 - "which puddle-works repos can use SWAMP_SIGNIN_TOKEN": Each puddle-works repo that can reach the org Actions secret SWAMP_SIGNIN_TOKEN.
 
+So "which acme repos can use DEPLOY_KEY" works too.
 `workflows/workflow-github-repo-provision-recipe.yaml` sends them to `run`,
-passing only `secret` (the captured word), so a recipe run reports and never
-creates or grants. Its pattern takes any secret name, in any case: GitHub
+passing only `org` and `secret` (the two captured words), so a recipe run
+reports and never creates or grants. Its pattern takes any secret name, in any case: GitHub
 matches secret names in any case, and `run` upper-cases them. The whole answer
 is one text in `answer`, because a secret can reach more than the 20 lines
 `each` shows; with no repo, the recipe's `empty` is "No repository can use this
@@ -156,7 +159,8 @@ The manifest is labelled `effects-write`, because `run` can create and grant,
 so the router asks before the recipe runs. A recipe run makes only read calls.
 
 Whoever installs it needs the model instance `github-repo-provision-model`, and
-`gh` signed in as an owner of puddle-works.
+`gh` signed in as an owner of the organisation it asks about, with the
+`admin:org` scope.
 
 ## How it works
 
@@ -164,7 +168,8 @@ Whoever installs it needs the model instance `github-repo-provision-model`, and
 `deno-command` warning in the Makefile and CI), and never reads a secret's
 value: only secret names, their visibility and the repos that can use them.
 
-1. Every input is checked before anything changes: secret names exist with
+1. Every input is checked before anything changes: `org` is a GitHub
+   organisation name, its org secrets can be read, secret names exist with
    selected visibility, a template exists with `main` as its default branch,
    the repo to grant exists, and the repo and clone folder to create don't.
    Only GitHub's 404 counts as "absent"; any other failure stops the run.

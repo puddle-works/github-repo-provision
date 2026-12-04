@@ -1,26 +1,24 @@
 /**
  * @puddleworks/github-repo-provision — Provision GitHub repos and org secret access
  *
- * Report which puddle-works repos can reach each selected-visibility org Actions secret and, only when its inputs ask, create a protected puddle-works repo with a local clone or grant a repo access to named org secrets, recording the state before and after.
+ * Report which repos in a GitHub organisation can reach each of its selected-visibility org Actions secrets and, only when its inputs ask, create a protected repo in that organisation with a local clone or grant a repo access to named org secrets, recording the state before and after.
  *
- * Output: For each selected-visibility org Actions secret (or only the one named), the puddle-works repos that can reach it, or "No repository can use this secret."; when create or grant is given, also the before and after state read back from GitHub: the new repo visibility, its main branch protection and clone path, and each granted secret repo list. Secret values are never read.
+ * Output: For each selected-visibility org Actions secret (or only the one named), the repos in the organisation that can reach it, or "No repository can use this secret."; when create or grant is given, also the before and after state read back from GitHub: the new repo visibility, its main branch protection and clone path, and each granted secret repo list. Secret values are never read.
  *
  * Out of scope:
  * - Removing a repo's access to a secret, or changing secret values
  * - Deleting or archiving repos
- * - Repos outside puddle-works
+ * - Repos outside the organisation named in org
  * - Pushing code beyond what the template or README creates
  *
- * It reaches GitHub only through the gh CLI, signed in as an owner of
- * puddle-works, and reads secret names and the repos that can use them, never
- * a secret's value.
+ * It works on whichever organisation its org input names. It reaches GitHub
+ * only through the gh CLI, signed in as whoever runs it: reading org secrets
+ * needs an owner of that organisation (or a token with admin:org). It reads
+ * secret names and the repos that can use them, never a secret's value.
  *
  * @module
  */
 import { z } from "npm:zod@4";
-
-/** The one organisation this app works in. */
-export const ORG = "puddle-works";
 
 /** The answer when no repository can reach the secret asked about. */
 export const WHEN_EMPTY = "No repository can use this secret.";
@@ -36,14 +34,17 @@ export type GlobalArgs = z.infer<typeof GlobalArgsSchema>;
 
 /** Arguments for `run` — one per specification input. */
 export const RunArgsSchema = z.object({
+  org: z.string().describe(
+    "The GitHub organisation to work in, such as acme. Its owner must run it, or a token with admin:org.",
+  ),
   secret: z.string().default("").describe(
-    "The org Actions secret to report on, such as SWAMP_API_KEY. Empty reports every selected-visibility secret in puddle-works.",
+    "The org Actions secret to report on, such as DEPLOY_KEY. Empty reports every selected-visibility secret in the organisation.",
   ),
   create: z.string().default("").describe(
-    "Name of a new puddle-works repo to create, protect and clone. Empty creates nothing.",
+    "Name of a new repo to create in the organisation, protect and clone. Empty creates nothing.",
   ),
   template: z.string().default("").describe(
-    "Template repo to create from, as owner/repo (such as puddle-works/puddle-template); used only with create. Empty starts the repo with a README.",
+    "Template repo to create from, as owner/repo (such as acme/starter); used only with create. Empty starts the repo with a README.",
   ),
   visibility: z.string().default("private").describe(
     "public or private, for the repo create makes; used only with create.",
@@ -52,7 +53,7 @@ export const RunArgsSchema = z.object({
     "Comma-separated org Actions secret names to give repo access to. Empty grants nothing.",
   ),
   repo: z.string().default("").describe(
-    "The puddle-works repo grant gives access to. Empty means the repo create made in this run.",
+    "The repo in the organisation that grant gives access to, as NAME or ORG/NAME. Empty means the repo create made in this run.",
   ),
 });
 /** The inputs of one run. */
@@ -124,7 +125,7 @@ export type Failure = z.infer<typeof FailureSchema>;
 export type Entry = Access | CreateChange | GrantChange | Failure;
 
 /**
- * One run's result. For each selected-visibility org Actions secret (or only the one named), the puddle-works repos that can reach it, or "No repository can use this secret."; when create or grant is given, also the before and after state read back from GitHub: the new repo visibility, its main branch protection and clone path, and each granted secret repo list. Secret values are never read.
+ * One run's result. For each selected-visibility org Actions secret (or only the one named), the repos in the organisation that can reach it, or "No repository can use this secret."; when create or grant is given, also the before and after state read back from GitHub: the new repo visibility, its main branch protection and clone path, and each granted secret repo list. Secret values are never read.
  *
  * `answer` holds the whole report as one text, or nothing when the one secret
  * asked about has no repo, so the recipe shows every repo rather than the
@@ -181,7 +182,7 @@ export async function runCommand(
   options: { stdin?: string; timeoutMs: number },
 ): Promise<CommandResult> {
   const signal = AbortSignal.timeout(options.timeoutMs);
-  // swamp-quality-ignore deno-command: the gh CLI is how the app reaches GitHub, signed in as the org owner
+  // swamp-quality-ignore deno-command: the gh CLI is how the app reaches GitHub, signed in as whoever runs it
   const child = new Deno.Command(command, {
     args,
     stdin: options.stdin === undefined ? "null" : "piped",
@@ -224,6 +225,8 @@ const LIVE: Deps = {
 const SECRET_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const REPO_NAME = /^[A-Za-z0-9._-]+$/;
 const OWNER_REPO = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
+/** GitHub's rule for an organisation's login. */
+const ORG_NAME = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 
 /** A gh call that failed. */
 class GhError extends Error {
@@ -267,14 +270,27 @@ function lines(text: string): string[] {
 }
 
 /** The org's Actions secrets: name and visibility only. */
-async function orgSecrets(deps: Deps): Promise<Map<string, string>> {
-  const out = await gh(deps, [
-    "api",
-    "--paginate",
-    `orgs/${ORG}/actions/secrets`,
-    "--jq",
-    ".secrets[] | [.name, .visibility] | @tsv",
-  ]);
+async function orgSecrets(
+  deps: Deps,
+  org: string,
+): Promise<Map<string, string>> {
+  let out: string;
+  try {
+    out = await gh(deps, [
+      "api",
+      "--paginate",
+      `orgs/${org}/actions/secrets`,
+      "--jq",
+      ".secrets[] | [.name, .visibility] | @tsv",
+    ]);
+  } catch (e) {
+    if (e instanceof GhError && e.notFound) {
+      throw new Error(
+        `could not read ${org}'s org Actions secrets: check ${org} is a GitHub organisation, and that gh is signed in as one of its owners (gh auth refresh -s admin:org)`,
+      );
+    }
+    throw e;
+  }
   return new Map(
     lines(out).map((l) => {
       const [name, visibility] = l.split("\t");
@@ -284,11 +300,15 @@ async function orgSecrets(deps: Deps): Promise<Map<string, string>> {
 }
 
 /** The repos (full names, sorted) a selected-visibility secret reaches. */
-async function secretRepos(deps: Deps, secret: string): Promise<string[]> {
+async function secretRepos(
+  deps: Deps,
+  org: string,
+  secret: string,
+): Promise<string[]> {
   const out = await gh(deps, [
     "api",
     "--paginate",
-    `orgs/${ORG}/actions/secrets/${secret}/repositories`,
+    `orgs/${org}/actions/secrets/${secret}/repositories`,
     "--jq",
     ".repositories[].full_name",
   ]);
@@ -296,10 +316,14 @@ async function secretRepos(deps: Deps, secret: string): Promise<string[]> {
 }
 
 /** The repo's id, or null when it does not exist. */
-async function repoId(deps: Deps, name: string): Promise<string | null> {
+async function repoId(
+  deps: Deps,
+  org: string,
+  name: string,
+): Promise<string | null> {
   const out = await ghOrNull(deps, [
     "api",
-    `repos/${ORG}/${name}`,
+    `repos/${org}/${name}`,
     "--jq",
     ".id",
   ]);
@@ -309,19 +333,20 @@ async function repoId(deps: Deps, name: string): Promise<string | null> {
 /** The repo read back: visibility, main's protection and its clone. */
 async function repoState(
   deps: Deps,
+  org: string,
   name: string,
   clonePath: string,
 ): Promise<RepoState> {
   const repo = await ghOrNull(deps, [
     "api",
-    `repos/${ORG}/${name}`,
+    `repos/${org}/${name}`,
     "--jq",
     ".visibility",
   ]);
   if (repo === null) return { exists: false };
   const protection = await ghOrNull(deps, [
     "api",
-    `repos/${ORG}/${name}/branches/main/protection`,
+    `repos/${org}/${name}/branches/main/protection`,
     "--jq",
     "[(.required_pull_request_reviews != null), (.required_pull_request_reviews.required_approving_review_count // 0), (.enforce_admins.enabled // false)] | @tsv",
   ]);
@@ -350,11 +375,11 @@ const PROTECTION = {
   restrictions: null,
 };
 
-function repoName(repo: string): string {
-  const name = repo.startsWith(`${ORG}/`) ? repo.slice(ORG.length + 1) : repo;
+function repoName(org: string, repo: string): string {
+  const name = repo.startsWith(`${org}/`) ? repo.slice(org.length + 1) : repo;
   if (!REPO_NAME.test(name)) {
     throw new Error(
-      `repo must be a ${ORG} repo, as NAME or ${ORG}/NAME: got "${repo}"`,
+      `repo must be a ${org} repo, as NAME or ${org}/NAME: got "${repo}"`,
     );
   }
   return name;
@@ -362,6 +387,7 @@ function repoName(repo: string): string {
 
 /** What a run was asked to do, checked before anything changes. */
 interface Asked {
+  org: string;
   secret: string;
   create: string;
   template: string;
@@ -374,6 +400,12 @@ interface Asked {
 }
 
 function check(args: RunArgs, settings: GlobalArgs): Asked {
+  const org = args.org.trim();
+  if (!ORG_NAME.test(org)) {
+    throw new Error(
+      `org must be a GitHub organisation name, such as acme: got "${args.org}"`,
+    );
+  }
   const secret = args.secret.trim();
   const create = args.create.trim();
   const template = args.template.trim();
@@ -417,12 +449,13 @@ function check(args: RunArgs, settings: GlobalArgs): Asked {
     );
   }
   return {
+    org,
     secret: secret.toUpperCase(),
     create,
     template,
     visibility,
     grant: [...new Set(grant.map((s) => s.toUpperCase()))],
-    grantTo: repo === "" ? create : repoName(repo),
+    grantTo: repo === "" ? create : repoName(org, repo),
     grantToExisting: repo !== "",
   };
 }
@@ -432,7 +465,7 @@ function message(e: unknown): string {
 }
 
 /**
- * Report which puddle-works repos can reach each selected-visibility org Actions secret and, only when its inputs ask, create a protected puddle-works repo with a local clone or grant a repo access to named org secrets, recording the state before and after.
+ * Report which repos in a GitHub organisation can reach each of its selected-visibility org Actions secrets and, only when its inputs ask, create a protected repo in that organisation with a local clone or grant a repo access to named org secrets, recording the state before and after.
  *
  * Every input is checked before anything changes. A step that fails stops the
  * run: what changed so far comes back, then a `failure` entry saying why.
@@ -443,11 +476,12 @@ export async function run(
   deps: Deps = LIVE,
 ): Promise<Entry[]> {
   const asked = check(args, settings);
-  const secrets = await orgSecrets(deps);
+  const org = asked.org;
+  const secrets = await orgSecrets(deps, org);
   for (const name of [asked.secret, ...asked.grant].filter((s) => s !== "")) {
     const visibility = secrets.get(name);
     if (visibility === undefined) {
-      throw new Error(`${ORG} has no org Actions secret named ${name}`);
+      throw new Error(`${org} has no org Actions secret named ${name}`);
     }
     if (visibility !== "selected") {
       throw new Error(
@@ -474,14 +508,14 @@ export async function run(
   }
   let grantId: string | null = null;
   if (asked.grantToExisting) {
-    grantId = await repoId(deps, asked.grantTo);
+    grantId = await repoId(deps, org, asked.grantTo);
     if (grantId === null) {
-      throw new Error(`${ORG}/${asked.grantTo} does not exist`);
+      throw new Error(`${org}/${asked.grantTo} does not exist`);
     }
   }
   if (asked.create !== "") {
-    if (await repoId(deps, asked.create) !== null) {
-      throw new Error(`${ORG}/${asked.create} already exists`);
+    if (await repoId(deps, org, asked.create) !== null) {
+      throw new Error(`${org}/${asked.create} already exists`);
     }
     if (await deps.exists(clonePath)) {
       throw new Error(`${clonePath} already exists`);
@@ -490,7 +524,7 @@ export async function run(
 
   const entries: Entry[] = [];
   if (asked.create !== "") {
-    const full = `${ORG}/${asked.create}`;
+    const full = `${org}/${asked.create}`;
     const change: CreateChange = {
       kind: "create",
       repo: full,
@@ -509,7 +543,7 @@ export async function run(
           ? ["--add-readme"]
           : ["--template", asked.template]),
       ], { timeoutMs: WRITE_TIMEOUT_MS });
-      await waitForMain(deps, asked.create);
+      await waitForMain(deps, org, asked.create);
       await gh(deps, [
         "api",
         "-X",
@@ -522,20 +556,20 @@ export async function run(
         timeoutMs: WRITE_TIMEOUT_MS,
       });
     } catch (e) {
-      change.after = await repoState(deps, asked.create, clonePath).catch(
+      change.after = await repoState(deps, org, asked.create, clonePath).catch(
         () => null,
       );
       entries.push({ kind: "failure", message: message(e) });
       return entries;
     }
-    change.after = await repoState(deps, asked.create, clonePath);
+    change.after = await repoState(deps, org, asked.create, clonePath);
   }
 
   if (asked.grant.length > 0) {
-    const full = `${ORG}/${asked.grantTo}`;
+    const full = `${org}/${asked.grantTo}`;
     let id = grantId;
     try {
-      id ??= await repoId(deps, asked.grantTo);
+      id ??= await repoId(deps, org, asked.grantTo);
     } catch (e) {
       entries.push({ kind: "failure", message: message(e) });
       return entries;
@@ -553,18 +587,18 @@ export async function run(
         after: null,
       };
       try {
-        change.before.repos = await secretRepos(deps, secret);
+        change.before.repos = await secretRepos(deps, org, secret);
         entries.push(change);
         await gh(deps, [
           "api",
           "-X",
           "PUT",
-          `orgs/${ORG}/actions/secrets/${secret}/repositories/${id}`,
+          `orgs/${org}/actions/secrets/${secret}/repositories/${id}`,
         ], { timeoutMs: WRITE_TIMEOUT_MS });
-        change.after = { repos: await secretRepos(deps, secret) };
+        change.after = { repos: await secretRepos(deps, org, secret) };
       } catch (e) {
         if (entries.at(-1) === change && change.after === null) {
-          change.after = await secretRepos(deps, secret).then(
+          change.after = await secretRepos(deps, org, secret).then(
             (repos) => ({ repos }),
             () => null,
           );
@@ -582,17 +616,21 @@ export async function run(
     entries.push({
       kind: "access",
       secret,
-      repos: await secretRepos(deps, secret),
+      repos: await secretRepos(deps, org, secret),
     });
   }
   return entries;
 }
 
-async function waitForMain(deps: Deps, name: string): Promise<void> {
+async function waitForMain(
+  deps: Deps,
+  org: string,
+  name: string,
+): Promise<void> {
   for (let i = 0; i < MAIN_POLLS; i++) {
     const main = await ghOrNull(deps, [
       "api",
-      `repos/${ORG}/${name}/branches/main`,
+      `repos/${org}/${name}/branches/main`,
       "--jq",
       ".name",
     ]);
@@ -600,7 +638,7 @@ async function waitForMain(deps: Deps, name: string): Promise<void> {
     await deps.sleep(MAIN_POLL_MS);
   }
   throw new Error(
-    `${ORG}/${name} has no main branch after ${
+    `${org}/${name} has no main branch after ${
       (MAIN_POLLS * MAIN_POLL_MS) / 1000
     } s, so main was not protected or cloned`,
   );
@@ -610,19 +648,23 @@ async function waitForMain(deps: Deps, name: string): Promise<void> {
  * The whole report as one text, or null when the one secret asked about has
  * no repo (the recipe then gives its empty answer).
  */
-export function answerText(secret: string, items: Access[]): string | null {
+export function answerText(
+  org: string,
+  secret: string,
+  items: Access[],
+): string | null {
   const short = (repo: string) =>
-    repo.startsWith(`${ORG}/`) ? repo.slice(ORG.length + 1) : repo;
+    repo.startsWith(`${org}/`) ? repo.slice(org.length + 1) : repo;
   if (secret !== "") {
     const item = items.find((i) => i.secret === secret);
     if (item === undefined || item.repos.length === 0) return null;
     return [
-      `${ORG} repos that can use ${secret} (${item.repos.length}):`,
+      `${org} repos that can use ${secret} (${item.repos.length}):`,
       ...item.repos.map(short),
     ].join("\n");
   }
   if (items.length === 0) {
-    return `${ORG} has no selected-visibility org Actions secrets.`;
+    return `${org} has no selected-visibility org Actions secrets.`;
   }
   return items.map((item) =>
     item.repos.length === 0
@@ -639,7 +681,7 @@ export function resultOf(args: RunArgs, entries: unknown[]): Result {
   const failure = typed.find((e): e is Failure => e.kind === "failure");
   const text = failure
     ? null
-    : answerText(args.secret.trim().toUpperCase(), items);
+    : answerText(args.org.trim(), args.secret.trim().toUpperCase(), items);
   return {
     args,
     items,
@@ -660,8 +702,12 @@ export const behaviour = { run };
  * report.
  */
 export function plannedChanges(args: RunArgs): string[] {
+  const org = args.org.trim();
   const create = args.create.trim();
-  const repo = args.repo.trim().replace(new RegExp(`^${ORG}/`), "") || create;
+  const given = args.repo.trim();
+  const repo =
+    (given.startsWith(`${org}/`) ? given.slice(org.length + 1) : given) ||
+    create;
   const grant = [
     ...new Set(
       args.grant.split(",").map((s) => s.trim().toUpperCase()).filter((s) =>
@@ -671,11 +717,11 @@ export function plannedChanges(args: RunArgs): string[] {
   ];
   return [
     ...(create === "" ? [] : [
-      `Creating ${ORG}/${create} (${args.visibility.trim()}), protecting main and cloning it`,
+      `Creating ${org}/${create} (${args.visibility.trim()}), protecting main and cloning it`,
     ]),
     ...(grant.length === 0
       ? []
-      : [`Granting ${ORG}/${repo} access to ${grant.join(", ")}`]),
+      : [`Granting ${org}/${repo} access to ${grant.join(", ")}`]),
   ];
 }
 
@@ -700,7 +746,7 @@ export const model = {
   resources: {
     result: {
       description:
-        'For each selected-visibility org Actions secret (or only the one named), the puddle-works repos that can reach it, or "No repository can use this secret."; when create or grant is given, also the before and after state read back from GitHub: the new repo visibility, its main branch protection and clone path, and each granted secret repo list. Secret values are never read.',
+        'For each selected-visibility org Actions secret (or only the one named), the repos in the organisation that can reach it, or "No repository can use this secret."; when create or grant is given, also the before and after state read back from GitHub: the new repo visibility, its main branch protection and clone path, and each granted secret repo list. Secret values are never read.',
       schema: ResultSchema,
       lifetime: "infinite" as const,
       garbageCollection: 20,
@@ -709,7 +755,7 @@ export const model = {
   methods: {
     run: {
       description:
-        "Report which puddle-works repos can reach each selected-visibility org Actions secret and, only when its inputs ask, create a protected puddle-works repo with a local clone or grant a repo access to named org secrets, recording the state before and after.",
+        "Report which repos in a GitHub organisation can reach each of its selected-visibility org Actions secrets and, only when its inputs ask, create a protected repo in that organisation with a local clone or grant a repo access to named org secrets, recording the state before and after.",
       arguments: RunArgsSchema,
       execute: async (args: RunArgs, context: MethodContext) => {
         for (const line of plannedChanges(args)) context.logger?.info(line);

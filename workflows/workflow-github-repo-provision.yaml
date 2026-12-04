@@ -1,6 +1,6 @@
 id: 0b6dacd4-bf9c-4f48-8c60-cbb08ef60135
 name: "@puddleworks/github-repo-provision"
-description: "Report which puddle-works repos can reach each selected-visibility org Actions secret and, only when its inputs ask, create a protected puddle-works repo with a local clone or grant a repo access to named org secrets, recording the state before and after."
+description: "Report which repos in a GitHub organisation can reach each of its selected-visibility org Actions secrets and, only when its inputs ask, create a protected repo in that organisation with a local clone or grant a repo access to named org secrets, recording the state before and after."
 version: 1
 tags:
   puddle: "true"
@@ -10,17 +10,20 @@ tags:
 inputs:
   type: object
   properties:
+    org:
+      type: string
+      description: "The GitHub organisation to work in, such as acme. Its owner must run it, or a token with admin:org."
     secret:
       type: string
-      description: "The org Actions secret to report on, such as SWAMP_API_KEY. Empty reports every selected-visibility secret in puddle-works."
+      description: "The org Actions secret to report on, such as DEPLOY_KEY. Empty reports every selected-visibility secret in the organisation."
       default: ""
     create:
       type: string
-      description: "Name of a new puddle-works repo to create, protect and clone. Empty creates nothing."
+      description: "Name of a new repo to create in the organisation, protect and clone. Empty creates nothing."
       default: ""
     template:
       type: string
-      description: "Template repo to create from, as owner/repo (such as puddle-works/puddle-template); used only with create. Empty starts the repo with a README."
+      description: "Template repo to create from, as owner/repo (such as acme/starter); used only with create. Empty starts the repo with a README."
       default: ""
     visibility:
       type: string
@@ -32,9 +35,10 @@ inputs:
       default: ""
     repo:
       type: string
-      description: "The puddle-works repo grant gives access to. Empty means the repo create made in this run."
+      description: "The repo in the organisation that grant gives access to, as NAME or ORG/NAME. Empty means the repo create made in this run."
       default: ""
-  required: []
+  required:
+    - org
 
 jobs:
   - name: main
@@ -43,7 +47,7 @@ jobs:
     weight: 0
     steps:
       - name: run
-        description: "For each selected-visibility org Actions secret (or only the one named), the puddle-works repos that can reach it, or \"No repository can use this secret.\"; when create or grant is given, also the before and after state read back from GitHub: the new repo visibility, its main branch protection and clone path, and each granted secret repo list. Secret values are never read."
+        description: "For each selected-visibility org Actions secret (or only the one named), the repos in the organisation that can reach it, or \"No repository can use this secret.\"; when create or grant is given, also the before and after state read back from GitHub: the new repo visibility, its main branch protection and clone path, and each granted secret repo list. Secret values are never read."
         dependsOn: []
         weight: 0
         allowFailure: false
@@ -52,6 +56,7 @@ jobs:
           modelIdOrName: github-repo-provision-model
           methodName: run
           inputs:
+            org: ${{ inputs.org }}
             secret: ${{ inputs.secret }}
             create: ${{ inputs.create }}
             template: ${{ inputs.template }}

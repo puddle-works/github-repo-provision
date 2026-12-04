@@ -1,19 +1,23 @@
 id: dec3f4bc-0061-445c-8a94-6f73ca998a80
 name: "@puddleworks/github-repo-provision-recipe"
-description: "Answer the phrases agreed for github-repo-provision: which puddle-works repos can use an org Actions secret."
+description: "Answer the phrases agreed for github-repo-provision: which repos in an organisation can use one of its org Actions secrets."
 version: 1
 tags:
   maxReruns: "3"
   maxWallClock: "1m"
-  puddlerouterRecipe: '{"id":"github-repo-provision","extension":"@puddleworks/github-repo-provision","pattern":"which puddle-works repos can use ([A-Za-z_][A-Za-z0-9_]*)(?: ?[?.!]+)?","dataName":"result","inputs":{"secret":{"capture":1,"as":"word"}},"each":{"path":"answer","line":"{text}"},"template":"{lines}","empty":"No repository can use this secret.","source":{"url":"http://127.0.0.1:3002/requests/1a8a1724-f524-4cf6-8896-78d1d932f144","version":1}}'
+  puddlerouterRecipe: '{"id":"github-repo-provision","extension":"@puddleworks/github-repo-provision","pattern":"which ([A-Za-z0-9][A-Za-z0-9-]*) repos can use ([A-Za-z_][A-Za-z0-9_]*)(?: ?[?.!]+)?","dataName":"result","inputs":{"org":{"capture":1,"as":"word"},"secret":{"capture":2,"as":"word"}},"each":{"path":"answer","line":"{text}"},"template":"{lines}","empty":"No repository can use this secret.","source":{"url":"http://127.0.0.1:3002/requests/1a8a1724-f524-4cf6-8896-78d1d932f144","version":1}}'
 
 inputs:
   type: object
   properties:
+    org:
+      type: string
+      description: "The GitHub organisation, such as acme."
     secret:
       type: string
-      description: "The org Actions secret to report on, such as SWAMP_API_KEY."
+      description: "The org Actions secret to report on, such as DEPLOY_KEY."
   required:
+    - org
     - secret
 
 jobs:
@@ -23,7 +27,7 @@ jobs:
     weight: 0
     steps:
       - name: run
-        description: "The puddle-works repos that can reach the named org Actions secret, or \"No repository can use this secret.\" Creates and grants nothing."
+        description: "The repos in the organisation that can reach the named org Actions secret, or \"No repository can use this secret.\" Creates and grants nothing."
         dependsOn: []
         weight: 0
         allowFailure: false
@@ -32,4 +36,5 @@ jobs:
           modelIdOrName: github-repo-provision-model
           methodName: run
           inputs:
+            org: ${{ inputs.org }}
             secret: ${{ inputs.secret }}
