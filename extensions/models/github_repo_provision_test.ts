@@ -423,23 +423,28 @@ Deno.test("AC1, AC2: each agreed phrase reaches the recipe with its org and secr
   });
 });
 
-for (const secret of ["SWAMP_API_KEY", "SWAMP_SIGNIN_TOKEN"]) {
-  Deno.test(`AC1, AC2: the recipe lists every repo that can reach ${secret}, past 20`, async () => {
-    const gh = new FakeGitHub({ [secret]: many, OTHER: ["elsewhere"] });
-    const result = await runFor(gh, { secret });
-    assertEquals(result.items, [{
-      kind: "access",
-      secret,
-      repos: many.map((r) => `puddle-works/${r}`),
-    }]);
-    const answer = routerRenders(result);
-    assertEquals(answer.split("\n"), [
-      `puddle-works repos that can use ${secret} (23):`,
-      ...many,
-    ]);
-    assertEquals(ResultSchema.safeParse(result).success, true);
-  });
+// Each test is named in full, so the acceptance map can name it.
+async function listsEveryRepoThatCanReach(secret: string) {
+  const gh = new FakeGitHub({ [secret]: many, OTHER: ["elsewhere"] });
+  const result = await runFor(gh, { secret });
+  assertEquals(result.items, [{
+    kind: "access",
+    secret,
+    repos: many.map((r) => `puddle-works/${r}`),
+  }]);
+  const answer = routerRenders(result);
+  assertEquals(answer.split("\n"), [
+    `puddle-works repos that can use ${secret} (23):`,
+    ...many,
+  ]);
+  assertEquals(ResultSchema.safeParse(result).success, true);
 }
+
+Deno.test("AC1, AC2: the recipe lists every repo that can reach SWAMP_API_KEY, past 20", () =>
+  listsEveryRepoThatCanReach("SWAMP_API_KEY"));
+
+Deno.test("AC1, AC2: the recipe lists every repo that can reach SWAMP_SIGNIN_TOKEN, past 20", () =>
+  listsEveryRepoThatCanReach("SWAMP_SIGNIN_TOKEN"));
 
 Deno.test("AC3: a secret no repo can reach gives exactly the agreed words", async () => {
   const gh = new FakeGitHub({ SWAMP_API_KEY: [] });
