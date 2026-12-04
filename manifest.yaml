@@ -5,6 +5,9 @@ description: "Report which puddle-works repos can reach each selected-visibility
 repository: "https://github.com/puddle-works/github-repo-provision"
 license: MIT
 visibility: private
+labels:
+  - puddlerouter-recipe
+  - effects-write
 additionalFiles:
   - README.md
   - LICENSE
@@ -12,3 +15,4 @@ models:
   - github_repo_provision.ts
 workflows:
   - workflow-github-repo-provision.yaml
+  - workflow-github-repo-provision-recipe.yaml

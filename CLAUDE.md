@@ -144,10 +144,36 @@ These phrases were agreed for this app:
 - "which puddle-works repos can use SWAMP_API_KEY": Each puddle-works repo that can reach the org Actions secret SWAMP_API_KEY.
 - "which puddle-works repos can use SWAMP_SIGNIN_TOKEN": Each puddle-works repo that can reach the org Actions secret SWAMP_SIGNIN_TOKEN.
 
-No recipe was drafted, so they don't reach it yet. The recipe's piece "secret" is a word, and the example phrases can't show which word it is, so the pattern has to be written by hand.
+`workflows/workflow-github-repo-provision-recipe.yaml` sends them to `run`,
+passing only `secret` (the captured word), so a recipe run reports and never
+creates or grants. Its pattern takes any secret name, in any case: GitHub
+matches secret names in any case, and `run` upper-cases them. The whole answer
+is one text in `answer`, because a secret can reach more than the 20 lines
+`each` shows; with no repo, the recipe's `empty` is "No repository can use this
+secret."
 
-If the app can answer them with one method after all, write
-`workflows/workflow-github-repo-provision-recipe.yaml` by hand, list it in `manifest.yaml` and
-label the manifest `puddlerouter-recipe`. Readiness then checks it.
+The manifest is labelled `effects-write`, because `run` can create and grant,
+so the router asks before the recipe runs. A recipe run makes only read calls.
+
+Whoever installs it needs the model instance `github-repo-provision-model`, and
+`gh` signed in as an owner of puddle-works.
+
+## How it works
+
+`run` reaches GitHub only through the `gh` CLI (`Deno.Command`, accepted as the
+`deno-command` warning in the Makefile and CI), and never reads a secret's
+value: only secret names, their visibility and the repos that can use them.
+
+1. Every input is checked before anything changes: secret names exist with
+   selected visibility, a template exists with `main` as its default branch,
+   the repo to grant exists, and the repo and clone folder to create don't.
+   Only GitHub's 404 counts as "absent"; any other failure stops the run.
+2. Create: `gh repo create`, wait for `main`, protect it (pull requests with 0
+   approvals, admins included), `gh repo clone`, then read it back.
+3. Grant: each secret's repo list before, the grant, and the list after.
+4. Report last, so it shows the state after any change.
+
+A step that fails stops the run: the result keeps the changes so far, read back,
+and `error`, then the method fails.
 
 <!-- END puddleworks-factory app section -->
