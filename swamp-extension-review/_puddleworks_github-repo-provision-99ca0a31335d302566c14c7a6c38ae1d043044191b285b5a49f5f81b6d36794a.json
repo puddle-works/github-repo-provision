@@ -1,0 +1,82 @@
+{
+  "extension": "@puddleworks/github-repo-provision",
+  "version": "2026.12.04.1",
+  "reviewedAt": "2026-12-04T12:40:00Z",
+  "dimensions": [
+    {
+      "id": "credentials-secrets",
+      "verdict": "pass",
+      "note": "Carried from round 1; the diff adds no credential, setting or secret read. Round 1: no credentials in settings or args, gh uses the signed-in user's auth, only secret names and visibility are read, and the three secret-name fields carry reasoned ignores."
+    },
+    {
+      "id": "logging-quality",
+      "verdict": "pass",
+      "note": "Checked the new completion line (lines 783-793): one info line after the result is written, 'Done: N secrets reported, N changes made' or 'Stopped after N changes: why', tested for both. It logs counts and the gh error, never a secret value. L2 is resolved. Low gaps: the count includes a change that was attempted but failed (N1), and the text is interpolated rather than using placeholders (N2)."
+    },
+    {
+      "id": "error-handling",
+      "verdict": "pass",
+      "note": "H1 is resolved. The create read-back (571-576) and the report loop (626-637) now catch, push a failure entry and return, so execute writes the result and then throws. A report with no change still throws, with nothing to keep. Two new tests cover both paths. I found no other read after a change outside a try. The try blocks are narrow and nothing is swallowed."
+    },
+    {
+      "id": "testing-completeness",
+      "verdict": "pass",
+      "note": "make test at 0b4f7fa: 43 passed, 0 failed. The 5 new tests cover a read-back that fails after create, a report read that fails after a grant, the list and single-read timeouts, the cloneDir text against the spec, and the completion log for a report and a failed run. The gap round 1 named is closed."
+    },
+    {
+      "id": "idempotency-resilience",
+      "verdict": "pass",
+      "note": "Paginated lists now get 30 s and single reads 8 s (lines 257-258), tested; L3 is resolved. With H1 fixed, a failure at any point after a change keeps the record of the changes so far. The rest is carried from round 1."
+    },
+    {
+      "id": "api-contracts",
+      "verdict": "pass",
+      "note": "Carried from round 1; the diff changes no gh call, only the timeout a paginated one gets."
+    },
+    {
+      "id": "resource-management",
+      "verdict": "pass",
+      "note": "Carried from round 1; runCommand is unchanged and every call still has an AbortSignal timeout."
+    },
+    {
+      "id": "published-surface-hygiene",
+      "verdict": "pass",
+      "note": "The diff adds no path, host or identifier: the cloneDir example is now 'a src folder in your home folder', and the new tests use the existing fake organisation. The rest is carried from round 1."
+    },
+    {
+      "id": "schema-strictness",
+      "verdict": "pass",
+      "note": "Carried from round 1; no schema shape changed, only the cloneDir description."
+    },
+    {
+      "id": "lifetime-gc",
+      "verdict": "pass",
+      "note": "Carried from round 1; the result resource is unchanged (lifetime infinite, garbageCollection 20)."
+    },
+    {
+      "id": "crud-completeness",
+      "verdict": "na",
+      "note": "Carried from round 1: not a CRUD lifecycle behavior, one run method."
+    },
+    {
+      "id": "preflight-checks",
+      "verdict": "pass",
+      "note": "Carried from round 1; the input checks before any change are untouched by the diff."
+    },
+    {
+      "id": "instance-names",
+      "verdict": "pass",
+      "note": "Carried from round 1; still one spec and one instance, result, written once per run. Mechanical check: resultOf writes exactly the ResultSchema fields."
+    },
+    {
+      "id": "data-access",
+      "verdict": "na",
+      "note": "Carried from round 1: no method reads stored state back."
+    },
+    {
+      "id": "version-upgrades",
+      "verdict": "na",
+      "note": "Carried from round 1: initial version 2026.12.04.1, never published, and the diff does not change it."
+    }
+  ]
+}
