@@ -26,7 +26,7 @@ export const WHEN_EMPTY = "No repository can use this secret.";
 /** Settings fixed once per model instance by the builder, not the person running it. */
 export const GlobalArgsSchema = z.object({
   cloneDir: z.string().min(1).describe(
-    "Absolute path of the folder a created repo is cloned into, such as the home folder dev directory.",
+    "Absolute path of the folder a created repo is cloned into, such as a src folder in your home folder.",
   ),
 });
 /** The settings, as the run method receives them. */
@@ -172,6 +172,8 @@ export interface Deps {
 
 /** A read, kept short: the recipe answers within seconds. */
 const READ_TIMEOUT_MS = 8_000;
+/** A list gh pages through: a large organisation takes several requests. */
+const LIST_TIMEOUT_MS = 30_000;
 /** A change, or a clone. */
 const WRITE_TIMEOUT_MS = 120_000;
 /** How long a new repo may take to get its main branch, in polls. */
@@ -252,7 +254,8 @@ async function gh(
 ): Promise<string> {
   const result = await deps.exec("gh", args, {
     stdin: options.stdin,
-    timeoutMs: options.timeoutMs ?? READ_TIMEOUT_MS,
+    timeoutMs: options.timeoutMs ??
+      (args.includes("--paginate") ? LIST_TIMEOUT_MS : READ_TIMEOUT_MS),
   });
   if (result.code !== 0) throw new GhError(args, result);
   return result.stdout;
@@ -565,7 +568,12 @@ export async function run(
       entries.push({ kind: "failure", message: message(e) });
       return entries;
     }
-    change.after = await repoState(deps, org, asked.create, clonePath);
+    try {
+      change.after = await repoState(deps, org, asked.create, clonePath);
+    } catch (e) {
+      entries.push({ kind: "failure", message: message(e) });
+      return entries;
+    }
   }
 
   if (asked.grant.length > 0) {
@@ -616,11 +624,16 @@ export async function run(
     ? [asked.secret]
     : [...secrets].filter(([, v]) => v === "selected").map(([n]) => n).sort();
   for (const secret of report) {
-    entries.push({
-      kind: "access",
-      secret,
-      repos: await secretRepos(deps, org, secret),
-    });
+    let repos: string[];
+    try {
+      repos = await secretRepos(deps, org, secret);
+    } catch (e) {
+      // A report with nothing changed has nothing to keep: it just fails.
+      if (entries.every((entry) => entry.kind === "access")) throw e;
+      entries.push({ kind: "failure", message: message(e) });
+      return entries;
+    }
+    entries.push({ kind: "access", secret, repos });
   }
   return entries;
 }
@@ -767,6 +780,17 @@ export const model = {
           await behaviour.run(args, context.globalArgs),
         );
         const handle = await context.writeResource("result", "result", result);
+        const count = (n: number, noun: string) =>
+          `${n} ${noun}${n === 1 ? "" : "s"}`;
+        context.logger?.info(
+          result.error === undefined
+            ? `Done: ${count(result.items.length, "secret")} reported, ${
+              count(result.changes.length, "change")
+            } made`
+            : `Stopped after ${
+              count(result.changes.length, "change")
+            }: ${result.error}`,
+        );
         if (result.error !== undefined) {
           throw new Error(
             `${result.error} (what changed before it is in the result data)`,

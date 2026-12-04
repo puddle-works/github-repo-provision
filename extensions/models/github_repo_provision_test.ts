@@ -118,6 +118,7 @@ Deno.test("run writes one result resource with the arguments it ran with", async
 interface Call {
   args: string[];
   stdin?: string;
+  timeoutMs: number;
 }
 
 /** A small GitHub: one organisation's repos and org secrets, served as gh serves them. */
@@ -171,7 +172,11 @@ class FakeGitHub {
     return {
       exec: (command, args, options) => {
         assertEquals(command, "gh");
-        this.calls.push({ args, stdin: options.stdin });
+        this.calls.push({
+          args,
+          stdin: options.stdin,
+          timeoutMs: options.timeoutMs,
+        });
         return Promise.resolve(this.serve(args, options.stdin));
       },
       exists: (path) => Promise.resolve(this.paths.has(path)),
@@ -763,6 +768,75 @@ Deno.test("a step that fails stops the run and keeps what changed before it", as
   assertEquals(ResultSchema.safeParse(result).success, true);
 });
 
+Deno.test("a read-back that fails after create keeps the change and says why", async () => {
+  const gh = new FakeGitHub({ SWAMP_API_KEY: [] });
+  gh.failOn = "api repos/puddle-works/new-app --jq .visibility";
+  const result = await runFor(gh, {
+    create: "new-app",
+    grant: "SWAMP_API_KEY",
+  });
+  assertEquals(gh.writes().length, 3);
+  assertEquals(result.changes, [{
+    kind: "create",
+    repo: "puddle-works/new-app",
+    template: "",
+    before: { exists: false },
+    after: null,
+  }]);
+  assertMatch(result.error!, /Forbidden \(HTTP 403\)/);
+  assertEquals(result.answer, []);
+  assertEquals(gh.writes().some((w) => w.includes("secrets")), false);
+  assertEquals(ResultSchema.safeParse(result).success, true);
+});
+
+Deno.test("a report read that fails after a grant keeps the grant and says why", async () => {
+  const gh = new FakeGitHub(
+    { SWAMP_API_KEY: ["one"], SWAMP_SIGNIN_TOKEN: ["one"] },
+    ["app"],
+  );
+  gh.failOn =
+    "api --paginate orgs/puddle-works/actions/secrets/SWAMP_SIGNIN_TOKEN/repositories";
+  const result = await runFor(gh, {
+    secret: "SWAMP_SIGNIN_TOKEN",
+    grant: "SWAMP_API_KEY",
+    repo: "app",
+  });
+  assertEquals(result.changes, [{
+    kind: "grant",
+    secret: "SWAMP_API_KEY",
+    repo: "puddle-works/app",
+    before: { repos: ["puddle-works/one"] },
+    after: { repos: ["puddle-works/app", "puddle-works/one"] },
+  }]);
+  assertMatch(result.error!, /Forbidden \(HTTP 403\)/);
+  assertEquals(result.items, []);
+  assertEquals(result.answer, []);
+  assertEquals(ResultSchema.safeParse(result).success, true);
+});
+
+Deno.test("a paginated list gets longer to answer than a single read", async () => {
+  const gh = new FakeGitHub({ SWAMP_API_KEY: ["one"] }, ["app"]);
+  await runFor(gh, { grant: "SWAMP_API_KEY", repo: "app" });
+  const reads = gh.calls.filter((c) =>
+    !c.args.includes("PUT") && c.args[0] === "api"
+  );
+  const lists = reads.filter((c) => c.args.includes("--paginate"));
+  const single = reads.filter((c) => !c.args.includes("--paginate"));
+  assertEquals(lists.length > 0 && single.length > 0, true);
+  assertEquals([...new Set(lists.map((c) => c.timeoutMs))], [30_000]);
+  assertEquals([...new Set(single.map((c) => c.timeoutMs))], [8_000]);
+});
+
+Deno.test("the setting is described in the spec's words", () => {
+  const spec = JSON.parse(
+    Deno.readTextFileSync(new URL("spec/app-spec.json", root)),
+  );
+  assertEquals(
+    GlobalArgsSchema.shape.cloneDir.description,
+    spec.specification.settings[0].description,
+  );
+});
+
 Deno.test("the method writes the result, then fails, when a step failed", async () => {
   using _runStub = stub(behaviour, "run", () =>
     Promise.resolve([
@@ -884,8 +958,46 @@ Deno.test("the method says what it will change through swamp's logger, never std
   assertEquals(said, [
     "Creating acme/new-app (private), protecting main and cloning it",
     "Granting acme/new-app access to SWAMP_API_KEY",
+    "Done: 0 secrets reported, 0 changes made",
   ]);
   assertEquals(logStub.calls.length, 0);
+});
+
+Deno.test("a report says what it read when it is done, and a failed run says it stopped", async () => {
+  const said: string[] = [];
+  const context = {
+    globalArgs: SETTINGS,
+    logger: { info: (message: string) => said.push(message) },
+    writeResource: (_s: string, name: string) => Promise.resolve({ name }),
+  };
+  {
+    using _runStub = stub(behaviour, "run", () =>
+      Promise.resolve([
+        { kind: "access" as const, secret: "A", repos: ["acme/one"] },
+        { kind: "access" as const, secret: "B", repos: [] },
+      ]));
+    await model.methods.run.execute(RunArgsSchema.parse(REQUIRED), context);
+  }
+  {
+    using _runStub = stub(behaviour, "run", () =>
+      Promise.resolve([
+        {
+          kind: "grant" as const,
+          secret: "A",
+          repo: "acme/one",
+          before: { repos: [] },
+          after: null,
+        },
+        { kind: "failure" as const, message: "gh api failed: Forbidden" },
+      ]));
+    await assertRejects(() =>
+      model.methods.run.execute(RunArgsSchema.parse(REQUIRED), context)
+    );
+  }
+  assertEquals(said, [
+    "Done: 2 secrets reported, 0 changes made",
+    "Stopped after 1 change: gh api failed: Forbidden",
+  ]);
 });
 
 Deno.test("run itself writes nothing to stdout", async () => {
