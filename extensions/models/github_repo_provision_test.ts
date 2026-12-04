@@ -294,7 +294,7 @@ class FakeGitHub {
   }
 }
 
-const CLONE_DIR = "/home/builder/dev";
+const CLONE_DIR = "/srv/clones";
 const LIVE_SETTINGS: GlobalArgs = { cloneDir: CLONE_DIR };
 const args = (given: Partial<RunArgs>): RunArgs => RunArgsSchema.parse(given);
 
