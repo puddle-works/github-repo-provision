@@ -1,0 +1,110 @@
+{
+  "format": "puddleworks.dev/outcome-spec/v1",
+  "request": {
+    "id": "1a8a1724-f524-4cf6-8896-78d1d932f144",
+    "title": "Provision GitHub repos and org secret access",
+    "initialDescription": "Creates protected org repos from templates and manages which repos can reach selected-visibility org Actions secrets, recording before and after states.\n\nDredge found this in 3 agent sessions (Claude Code) and suggests a behavior named @puddleworks/github-repo-provision. Scores out of 10: swampability 8.3, fun 4, enterprisiness 8. Granting org secrets to a repo is already a step of provisioning one..\n\nClaude Code (3):\n- (a Claude Code session log, path withheld)\n- (a Claude Code session log, path withheld)\n- (a Claude Code session log, path withheld)",
+    "currentProcess": "Done by hand in Claude Code sessions today. Commands seen:\n- gh repo create puddle-works/puddle-tooling --public --description \"...\" --add-readme\n- gh api repos/puddle-works/puddle-tooling/branches/main/protection -X PUT -F \"required_pull_request_reviews[required_approving_review_count]=0\" -F \"enforce_admins=true\" -F \"restrictions=null\" -F \"required_status_checks=null\"\n- gh repo create puddle-works/tooling-scratch --private --source . --push\n- gh repo view puddle-works/puddle-template --json name,isTemplate,url\n- gh repo create puddle-works/recipes-external --template puddle-works/puddle-template --public --clone=false && gh repo clone puddle-works/recipes-external CLONE_DIR/recipes-external && ID=$(gh api repos/puddle-works/recipes-external -q .id) && for N in SWAMP_API_KEY SWAMP_SIGNIN_TOKEN; do…\n- git -C $A config user.email \"$(gh api user --jq '\"\\(.id)+\\(.login)@users.noreply.github.com\"')\"\n- gh api repos/puddle-works/recipes-external/branches/main/protection -X PUT -F \"required_pull_request_reviews[required_approving_review_count]=0\" -F \"enforce_admins=true\" -F \"restrictions=null\" -F \"required_status_checks=null\"\n- gh repo view puddle-works/recipes-external --json visibility -q .visibility\n- gh secret list --org puddle-works\n- gh api orgs/puddle-works/actions/secrets/SWAMP_API_KEY/repositories --jq '.repositories[].full_name'\n- gh api repos/puddle-works/harvester --jq '.id'\n- gh api -X PUT orgs/puddle-works/actions/secrets/SWAMP_API_KEY/repositories/1445441686\n- gh api -X PUT orgs/puddle-works/actions/secrets/SWAMP_SIGNIN_TOKEN/repositories/1445441686",
+    "url": "http://127.0.0.1:3002/requests/1a8a1724-f524-4cf6-8896-78d1d932f144"
+  },
+  "specification": {
+    "version": 1,
+    "problemStatement": "To set up a new repository I run a string of gh commands by hand: create it under puddle-works, often from puddle-works/puddle-template, protect main, set the commit email, clone it into the clone folder, and grant it access to the selected-visibility org Actions secrets SWAMP_API_KEY and SWAMP_SIGNIN_TOKEN by looking up its id. I check by hand which repos can already reach each secret, and nothing records what changed.",
+    "desiredOutcome": "A swamp behavior, @puddleworks/github-repo-provision, that reports which puddle-works repos can reach each selected-visibility org Actions secret, and, only when asked to, creates a repo (optionally from a template) with main protected, clones it into the clone folder and grants it access to named org secrets, recording the before and after state. A recipe answers \"which puddle-works repos can use SWAMP_API_KEY\" without calling a model.",
+    "scope": {
+      "in": [
+        "Org Actions secrets in puddle-works with selected visibility, and the repos each can reach",
+        "On an explicit create input: a new puddle-works repo, public or private, optionally from a template such as puddle-works/puddle-template, with main protected (pull requests required, admins included) and a local clone in the clone folder",
+        "On an explicit grant input: giving a named repo access to named org secrets",
+        "Before and after state of every change, stored as swamp data and read back from GitHub"
+      ],
+      "out": [
+        "Removing a repo's access to a secret, or changing secret values",
+        "Deleting or archiving repos",
+        "Repos outside puddle-works",
+        "Pushing code beyond what the template or README creates"
+      ]
+    },
+    "constraints": [
+      "The recipe never creates a repo, protects a branch or grants secret access; it only reports",
+      "Each change happens only when its input is given explicitly",
+      "Secret values are never read, recorded or shown; only secret names and repo names are",
+      "Answered without calling any model"
+    ],
+    "assumptions": [
+      "The gh CLI is signed in as an owner of the puddle-works organisation",
+      "The org secrets already exist with selected-repository visibility"
+    ],
+    "acceptanceCriteria": [
+      {
+        "id": "AC1",
+        "text": "Asked \"which puddle-works repos can use SWAMP_API_KEY\", it lists each repo with access to the org secret SWAMP_API_KEY"
+      },
+      {
+        "id": "AC2",
+        "text": "Asked \"which puddle-works repos can use SWAMP_SIGNIN_TOKEN\", it answers the same for SWAMP_SIGNIN_TOKEN"
+      },
+      {
+        "id": "AC3",
+        "text": "When no repo can reach the secret, the answer is \"No repository can use this secret.\""
+      },
+      {
+        "id": "AC4",
+        "text": "Run with the create input from puddle-works/puddle-template, it creates the repo, protects main, clones it into the clone folder, and reports visibility and protection read back"
+      },
+      {
+        "id": "AC5",
+        "text": "Run with the grant input, it grants the named repo access to the named secrets and records the repo list before and after"
+      },
+      {
+        "id": "AC6",
+        "text": "No secret value appears in its data, logs or answers, and without those inputs it changes nothing"
+      }
+    ],
+    "recipe": {
+      "examples": [
+        {
+          "phrase": "which puddle-works repos can use SWAMP_API_KEY",
+          "answer": "Each puddle-works repo that can reach the org Actions secret SWAMP_API_KEY."
+        },
+        {
+          "phrase": "which puddle-works repos can use SWAMP_SIGNIN_TOKEN",
+          "answer": "Each puddle-works repo that can reach the org Actions secret SWAMP_SIGNIN_TOKEN."
+        }
+      ],
+      "pieces": [
+        {
+          "name": "secret",
+          "shape": "word"
+        }
+      ],
+      "whenEmpty": "No repository can use this secret.",
+      "candidateExtensions": []
+    },
+    "effects": {
+      "kind": "write",
+      "changes": [
+        "Creates a puddle-works repo, optionally from a template, only when the create input is given",
+        "Protects the new repo's main branch and clones it into the clone folder, only when the create input is given",
+        "Grants a repo access to named org Actions secrets, only when the grant input is given"
+      ]
+    }
+  },
+  "agreement": {
+    "agreedBy": {
+      "name": "Mark Ellens",
+      "email": ""
+    },
+    "agreedAt": "2026-11-30T17:56:02.513Z",
+    "specHash": "17523f2495dac8a1458134317fa0f36fba544c13cd060fefbbb2382c87e1df8c"
+  },
+  "participants": [
+    {
+      "role": "outcome_owner",
+      "name": "Mark Ellens",
+      "email": ""
+    }
+  ],
+  "openQuestions": [],
+  "exportedAt": "2026-12-04T10:18:20.910Z"
+}

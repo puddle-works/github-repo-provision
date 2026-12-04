@@ -1,0 +1,50 @@
+{
+  "criteria": [
+    {
+      "id": "AC1",
+      "tests": [
+        "AC1, AC2: each agreed phrase reaches the recipe with its org and secret as words",
+        "AC1, AC2: the recipe lists every repo that can reach SWAMP_API_KEY, past 20",
+        "AC1, AC5: secret names match in any case, as GitHub's do"
+      ]
+    },
+    {
+      "id": "AC2",
+      "tests": [
+        "AC1, AC2: each agreed phrase reaches the recipe with its org and secret as words",
+        "AC1, AC2: the recipe lists every repo that can reach SWAMP_SIGNIN_TOKEN, past 20"
+      ]
+    },
+    {
+      "id": "AC3",
+      "tests": [
+        "AC3: a secret no repo can reach gives exactly the agreed words",
+        "AC3: with no secret named, every selected secret is reported, an empty one in the agreed words"
+      ]
+    },
+    {
+      "id": "AC4",
+      "tests": [
+        "AC4: create from the template makes the repo, protects main, clones it and reads it back",
+        "AC4: create without a template starts the repo with a README, public when asked"
+      ]
+    },
+    {
+      "id": "AC5",
+      "tests": [
+        "AC5: grant gives the named repo each secret and records its repo list before and after",
+        "AC5: grant with create and no repo grants the repo just created",
+        "AC1, AC5: secret names match in any case, as GitHub's do",
+        "a report read that fails after a grant keeps the grant and says why"
+      ]
+    },
+    {
+      "id": "AC6",
+      "tests": [
+        "AC6: without create or grant nothing is written, and only names are read",
+        "AC6: no call ever reads a secret's value",
+        "the recipe workflow runs run on the model, passing only org and secret"
+      ]
+    }
+  ]
+}

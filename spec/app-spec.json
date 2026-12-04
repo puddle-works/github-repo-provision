@@ -1,0 +1,106 @@
+{
+  "apiVersion": "puddleworks.dev/app-spec/v1",
+  "kind": "AppSpec",
+  "name": "github-repo-provision",
+  "title": "Provision GitHub repos and org secret access",
+  "specification": {
+    "purpose": "Report which repos in a GitHub organisation can reach each of its selected-visibility org Actions secrets and, only when its inputs ask, create a protected repo in that organisation with a local clone or grant a repo access to named org secrets, recording the state before and after.",
+    "inputs": [
+      {
+        "name": "org",
+        "type": "string",
+        "description": "The GitHub organisation to work in, such as acme. Its owner must run it, or a token with admin:org.",
+        "required": true
+      },
+      {
+        "name": "secret",
+        "type": "string",
+        "description": "The org Actions secret to report on, such as DEPLOY_KEY. Empty reports every selected-visibility secret in the organisation.",
+        "required": false,
+        "default": ""
+      },
+      {
+        "name": "create",
+        "type": "string",
+        "description": "Name of a new repo to create in the organisation, protect and clone. Empty creates nothing.",
+        "required": false,
+        "default": ""
+      },
+      {
+        "name": "template",
+        "type": "string",
+        "description": "Template repo to create from, as owner/repo (such as acme/starter); used only with create. Empty starts the repo with a README.",
+        "required": false,
+        "default": ""
+      },
+      {
+        "name": "visibility",
+        "type": "string",
+        "description": "public or private, for the repo create makes; used only with create.",
+        "required": false,
+        "default": "private"
+      },
+      {
+        "name": "grant",
+        "type": "string",
+        "description": "Comma-separated org Actions secret names to give repo access to. Empty grants nothing.",
+        "required": false,
+        "default": ""
+      },
+      {
+        "name": "repo",
+        "type": "string",
+        "description": "The repo in the organisation that grant gives access to, as NAME or ORG/NAME. Empty means the repo create made in this run.",
+        "required": false,
+        "default": ""
+      }
+    ],
+    "output": "For each selected-visibility org Actions secret (or only the one named), the repos in the organisation that can reach it, or \"No repository can use this secret.\"; when create or grant is given, also the before and after state read back from GitHub: the new repo visibility, its main branch protection and clone path, and each granted secret repo list. Secret values are never read.",
+    "outOfScope": [
+      "Removing a repo's access to a secret, or changing secret values",
+      "Deleting or archiving repos",
+      "Repos outside the organisation named in org",
+      "Pushing code beyond what the template or README creates"
+    ],
+    "settings": [
+      {
+        "name": "cloneDir",
+        "description": "Absolute path of the folder a created repo is cloned into, such as a src folder in your home folder.",
+        "sensitive": false
+      }
+    ],
+    "recipe": {
+      "examples": [
+        {
+          "phrase": "which puddle-works repos can use SWAMP_API_KEY",
+          "answer": "Each puddle-works repo that can reach the org Actions secret SWAMP_API_KEY."
+        },
+        {
+          "phrase": "which puddle-works repos can use SWAMP_SIGNIN_TOKEN",
+          "answer": "Each puddle-works repo that can reach the org Actions secret SWAMP_SIGNIN_TOKEN."
+        }
+      ],
+      "pieces": [
+        {
+          "name": "org",
+          "shape": "word"
+        },
+        {
+          "name": "secret",
+          "shape": "word"
+        }
+      ],
+      "whenEmpty": "No repository can use this secret."
+    },
+    "recordedBy": "Mark Ellens",
+    "recordedAt": "2026-11-30T17:56:02.513Z"
+  },
+  "delivery": {
+    "method": "packaged_script"
+  },
+  "source": {
+    "url": "http://127.0.0.1:3002/requests/1a8a1724-f524-4cf6-8896-78d1d932f144",
+    "version": 1,
+    "specHash": "17523f2495dac8a1458134317fa0f36fba544c13cd060fefbbb2382c87e1df8c"
+  }
+}

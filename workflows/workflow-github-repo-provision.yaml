@@ -1,0 +1,65 @@
+id: 0b6dacd4-bf9c-4f48-8c60-cbb08ef60135
+name: "@puddleworks/github-repo-provision"
+description: "Report which repos in a GitHub organisation can reach each of its selected-visibility org Actions secrets and, only when its inputs ask, create a protected repo in that organisation with a local clone or grant a repo access to named org secrets, recording the state before and after."
+version: 1
+tags:
+  puddle: "true"
+  maxReruns: "5"
+  maxWallClock: "30m"
+
+inputs:
+  type: object
+  properties:
+    org:
+      type: string
+      description: "The GitHub organisation to work in, such as acme. Its owner must run it, or a token with admin:org."
+    secret:
+      type: string
+      description: "The org Actions secret to report on, such as DEPLOY_KEY. Empty reports every selected-visibility secret in the organisation."
+      default: ""
+    create:
+      type: string
+      description: "Name of a new repo to create in the organisation, protect and clone. Empty creates nothing."
+      default: ""
+    template:
+      type: string
+      description: "Template repo to create from, as owner/repo (such as acme/starter); used only with create. Empty starts the repo with a README."
+      default: ""
+    visibility:
+      type: string
+      description: "public or private, for the repo create makes; used only with create."
+      default: "private"
+    grant:
+      type: string
+      description: "Comma-separated org Actions secret names to give repo access to. Empty grants nothing."
+      default: ""
+    repo:
+      type: string
+      description: "The repo in the organisation that grant gives access to, as NAME or ORG/NAME. Empty means the repo create made in this run."
+      default: ""
+  required:
+    - org
+
+jobs:
+  - name: main
+    description: "Run github-repo-provision once with the user's inputs."
+    dependsOn: []
+    weight: 0
+    steps:
+      - name: run
+        description: "For each selected-visibility org Actions secret (or only the one named), the repos in the organisation that can reach it, or \"No repository can use this secret.\"; when create or grant is given, also the before and after state read back from GitHub: the new repo visibility, its main branch protection and clone path, and each granted secret repo list. Secret values are never read."
+        dependsOn: []
+        weight: 0
+        allowFailure: false
+        task:
+          type: model_method
+          modelIdOrName: github-repo-provision-model
+          methodName: run
+          inputs:
+            org: ${{ inputs.org }}
+            secret: ${{ inputs.secret }}
+            create: ${{ inputs.create }}
+            template: ${{ inputs.template }}
+            visibility: ${{ inputs.visibility }}
+            grant: ${{ inputs.grant }}
+            repo: ${{ inputs.repo }}

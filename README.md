@@ -1,60 +1,83 @@
-# puddle-template
+# Provision GitHub repos and org secret access
 
-Template for a puddle repo ([ADR-004][adr]): one repo per puddle, created from
-this one. A repo made from it passes `make test` and a publish dry run before
-anything is written.
+Report which repos in a GitHub organisation can reach each of its selected-visibility org Actions secrets and, only when its inputs ask, create a protected repo in that organisation with a local clone or grant a repo access to named org secrets, recording the state before and after.
 
-## What is in it
+It works on any organisation you own: name it with `org` on every run.
 
-| Path | What it is |
-|---|---|
-| `.swamp.yaml`, `.gitignore`, `CLAUDE.md` | Swamp repo files from `swamp repo init` |
-| `extensions/models/` | The puddle's extension and its tests. Ships with a placeholder `example.ts` |
-| `workflows/` | Swamp workflows. Each one needs a `workflow-*.yaml` file name, its own UUID `id`, and `maxReruns` and `maxWallClock` tags. swamp skips a file without the name or the id |
-| `manifest.yaml` | The extension's publish manifest (placeholder; `models:` lists bare file names) |
-| `contracts.ts` | Maps model instances that workflows read to the data they write |
-| `Makefile`, `puddle.mk` | `make test`, `contracts-check`, `guardrails-check`, `publish` |
-| `.github/workflows/ci.yml` | Tests plus the reusable checks and publish dry run from [puddle-tooling][tooling] |
-| `optional/launcher/` | Containerfile skeleton for a puddle that ships a launcher |
+## For the user
 
-## Make a puddle from it
+You need the [`gh` CLI](https://cli.github.com), signed in as an owner of the
+organisation, with the `admin:org` scope (`gh auth refresh -s admin:org`).
+Reading which repos can use an org secret needs it.
 
-Click **Use this template** on GitHub, or:
+| What to enter | Name | Kind | Default |
+|---|---|---|---|
+| The GitHub organisation to work in, such as acme. | `org` | string | required |
+| The org Actions secret to report on, such as DEPLOY_KEY. Empty reports every selected-visibility secret in the organisation. | `secret` | string | empty |
+| Name of a new repo to create in the organisation, protect and clone. Empty creates nothing. | `create` | string | empty |
+| Template repo to create from, as owner/repo (such as acme/starter); used only with create. Empty starts the repo with a README. | `template` | string | empty |
+| public or private, for the repo create makes; used only with create. | `visibility` | string | `"private"` |
+| Comma-separated org Actions secret names to give repo access to. Empty grants nothing. | `grant` | string | empty |
+| The repo in the organisation that grant gives access to, as NAME or ORG/NAME. Empty means the repo create made in this run. | `repo` | string | empty |
 
-```sh
-gh repo create puddle-works/<slug> --template puddle-works/puddle-template --private
+**You get:** For each selected-visibility org Actions secret (or only the one named), the repos in the organisation that can reach it, or "No repository can use this secret."; when create or grant is given, also the before and after state read back from GitHub: the new repo visibility, its main branch protection and clone path, and each granted secret repo list. Secret values are never read.
+
+A created repo has `main` protected: pull requests required, admins included.
+A template must have `main` as its default branch.
+
+Install it and create the model instance the workflows run, with the folder
+new repos are cloned into:
+
+```bash
+swamp extension pull @puddleworks/github-repo-provision
+swamp model create @puddleworks/github-repo-provision github-repo-provision-model \
+  --global-arg cloneDir=$HOME/src
 ```
 
-Then replace the placeholders:
+Run it:
 
-1. Rename the extension in `manifest.yaml`, `extensions/models/` and `contracts.ts`
-   (delete `example.ts`, its test and `workflows/workflow-example.yaml` once
-   yours exist).
-2. Rewrite this README and the puddle section of `CLAUDE.md`.
-3. Set `visibility:` in `manifest.yaml` (and `visibility:` in `ci.yml`). The repo's
-   visibility follows the extension's.
-4. Add the `SWAMP_API_KEY` and `SWAMP_SIGNIN_TOKEN` repository secrets (see
-   [puddle-tooling][tooling]) so the publish dry run can run.
-5. Run `swamp repo init --force --tool claude` so the repo gets its own `repoId`.
+```bash
+# Report: which repos can use each selected-visibility secret
+swamp workflow run @puddleworks/github-repo-provision --input org=acme
+swamp workflow run @puddleworks/github-repo-provision --input org=acme --input secret=DEPLOY_KEY
 
-## A web UI
+# Create acme/new-app from a template, protect main, clone it, grant it two secrets
+swamp workflow run @puddleworks/github-repo-provision --input org=acme \
+  --input create=new-app --input template=acme/starter \
+  --input grant=DEPLOY_KEY,NPM_TOKEN
 
-A web UI is Preact rendered on the server, written with `h()` in `.ts`, because
-the swamp registry rejects `.tsx`. Capture's page works this way ([ADR-006][ui]).
-
-## Checks
-
-```sh
-make test
-make contracts-check
-make guardrails-check
-make publish VISIBILITY=private DRY_RUN=1   # stops after the dry run
+# Grant an existing repo access to a secret
+swamp workflow run @puddleworks/github-repo-provision --input org=acme \
+  --input grant=DEPLOY_KEY --input repo=web
 ```
 
-`puddle.mk` fetches the checks from the puddle-tooling release named by
-`TOOLING_REF` (default `v0.1.1`). Move to a newer release by changing it there
-and the `@vX.Y.Z` and `tooling-ref` in `ci.yml` together.
+With only `org` it reports every selected-visibility secret and changes
+nothing. Every input is checked before anything changes.
 
-[adr]: https://github.com/puddle-works/puddleworks-apps/blob/main/docs/adr/ADR-004-one-repo-per-puddle.md
-[tooling]: https://github.com/puddle-works/puddle-tooling
-[ui]: https://github.com/puddle-works/puddleworks-capture/blob/main/docs/adr/ADR-006-preact-on-the-server.md
+## For the builder
+
+Built by puddleworks-factory from the app spec `github-repo-provision`.
+It reaches GitHub only through the `gh` CLI, signed in as whoever runs it, and
+never reads a secret's value. See [CLAUDE.md](CLAUDE.md) for how it works, the
+bounded purpose and what is out of scope.
+
+Spec: [where it was agreed](http://127.0.0.1:3002/requests/1a8a1724-f524-4cf6-8896-78d1d932f144) (a local Capture page), version 1, hash `17523f2495dac8a1458134317fa0f36fba544c13cd060fefbbb2382c87e1df8c`.
+
+- Extension: `@puddleworks/github-repo-provision` in `extensions/models/github_repo_provision.ts`
+- Entry point: workflow `@puddleworks/github-repo-provision` in
+  `workflows/workflow-github-repo-provision.yaml`
+- Recipe: `workflows/workflow-github-repo-provision-recipe.yaml` answers
+  "which ORG repos can use SECRET" (report only)
+- Delivery method: `packaged_script`
+
+Test it:
+
+```bash
+DENO=$(swamp doctor extensions --json | jq -r '.denoPath')
+$DENO check extensions/models/github_repo_provision.ts
+$DENO test --allow-read extensions/models/
+```
+
+CI (`.github/workflows/ci.yml`) runs the tests and a publish dry run. The
+dry run needs two repository secrets, `SWAMP_API_KEY` and
+`SWAMP_SIGNIN_TOKEN`: `swamp auth token create` prints both.
