@@ -37,6 +37,7 @@ export const RunArgsSchema = z.object({
   org: z.string().describe(
     "The GitHub organisation to work in, such as acme. Its owner must run it, or a token with admin:org.",
   ),
+  // swamp-quality-ignore credentials-sensitive-field: the name of an org Actions secret, never its value
   secret: z.string().default("").describe(
     "The org Actions secret to report on, such as DEPLOY_KEY. Empty reports every selected-visibility secret in the organisation.",
   ),
@@ -62,6 +63,7 @@ export type RunArgs = z.infer<typeof RunArgsSchema>;
 /** One reported secret and the repos (full names, sorted) that can reach it. */
 export const AccessSchema = z.object({
   kind: z.literal("access"),
+  // swamp-quality-ignore credentials-sensitive-field: the name of an org Actions secret, never its value
   secret: z.string(),
   repos: z.array(z.string()),
 });
@@ -104,6 +106,7 @@ export type CreateChange = z.infer<typeof CreateChangeSchema>;
 /** Access to one secret this run granted: its repo list before and after. */
 export const GrantChangeSchema = z.object({
   kind: z.literal("grant"),
+  // swamp-quality-ignore credentials-sensitive-field: the name of an org Actions secret, never its value
   secret: z.string(),
   repo: z.string(),
   before: z.object({ repos: z.array(z.string()) }),
