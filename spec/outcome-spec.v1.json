@@ -8,7 +8,6 @@
     "url": "http://127.0.0.1:3002/requests/1a8a1724-f524-4cf6-8896-78d1d932f144"
   },
   "specification": {
-    "version": 1,
     "problemStatement": "To set up a new repository I run a string of gh commands by hand: create it under puddle-works, often from puddle-works/puddle-template, protect main, set the commit email, clone it into the clone folder, and grant it access to the selected-visibility org Actions secrets SWAMP_API_KEY and SWAMP_SIGNIN_TOKEN by looking up its id. I check by hand which repos can already reach each secret, and nothing records what changed.",
     "desiredOutcome": "A swamp behavior, @puddleworks/github-repo-provision, that reports which puddle-works repos can reach each selected-visibility org Actions secret, and, only when asked to, creates a repo (optionally from a template) with main protected, clones it into the clone folder and grants it access to named org secrets, recording the before and after state. A recipe answers \"which puddle-works repos can use SWAMP_API_KEY\" without calling a model.",
     "scope": {

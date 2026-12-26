@@ -63,6 +63,8 @@ bounded purpose and what is out of scope.
 
 Spec: [where it was agreed](http://127.0.0.1:3002/requests/1a8a1724-f524-4cf6-8896-78d1d932f144) (a local Capture page), version 1, hash `17523f2495dac8a1458134317fa0f36fba544c13cd060fefbbb2382c87e1df8c`.
 
+The spec copy here has a local folder path replaced with "the clone folder" in five fields, so it does not reproduce the agreed hash `17523f24…df8c`. The agreed text is held in Capture.
+
 - Extension: `@puddleworks/github-repo-provision` in `extensions/models/github_repo_provision.ts`
 - Entry point: workflow `@puddleworks/github-repo-provision` in
   `workflows/workflow-github-repo-provision.yaml`
